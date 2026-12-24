@@ -1,8 +1,6 @@
 import os
 from ultralytics import YOLO
 
-model_rev = 21
-
 # Displaying the parent directory of the script
 folder = os.path.dirname(__file__)
 
@@ -12,7 +10,7 @@ output_dir = f"{folder}/compass-model-new"
 
 # Train the model on the COCO8 dataset for 100 epochs
 train_results = ml_model.train(
-    data=f"compass-detection.v{model_rev}i.yolo11/data.yaml",  # Path to dataset configuration file
+    data=f"compass-detection-training/data.yaml",  # Path to dataset configuration file
     epochs=100,  # Number of training epochs
     imgsz=640,  # Image size for training
     device="cpu",  # Device to run on (e.g., 'cpu', 0, [0,1,2,3])

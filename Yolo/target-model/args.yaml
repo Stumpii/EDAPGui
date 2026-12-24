@@ -1,7 +1,7 @@
 task: detect
 mode: train
 model: yolo11n.pt
-data: target-detection.v12i.yolo11/data.yaml
+data: target-detection-training/data.yaml
 epochs: 100
 time: null
 patience: 100
@@ -16,6 +16,7 @@ project: null
 name: target-model-new
 exist_ok: false
 pretrained: true
+cls_remap: true
 optimizer: auto
 verbose: true
 seed: 0
@@ -31,6 +32,7 @@ profile: false
 freeze: null
 multi_scale: 0.0
 compile: false
+channels_last: null
 overlap_mask: true
 mask_ratio: 4
 dropout: 0.0
@@ -40,10 +42,10 @@ save_json: false
 conf: null
 iou: 0.7
 max_det: 300
-half: false
+quantize: null
 dnn: false
 plots: true
-end2end: null
+nms: null
 source: null
 vid_stride: 1
 stream_buffer: false
@@ -63,14 +65,11 @@ show_conf: true
 show_boxes: true
 line_width: null
 format: torchscript
-keras: false
 optimize: false
-int8: false
 dynamic: false
 simplify: true
 opset: null
 workspace: null
-nms: false
 lr0: 0.01
 lrf: 0.01
 momentum: 0.937
@@ -78,6 +77,8 @@ weight_decay: 0.0005
 warmup_epochs: 3.0
 warmup_momentum: 0.8
 warmup_bias_lr: 0.1
+distill_model: null
+dis: 6.0
 box: 7.5
 cls: 0.5
 cls_pw: 0.0
@@ -86,6 +87,9 @@ pose: 12.0
 kobj: 1.0
 rle: 1.0
 angle: 1.0
+dlog: 1.0
+dgrad: 0.5
+dlam: 1.0
 nbs: 64
 hsv_h: 0.015
 hsv_s: 0.7
@@ -106,5 +110,5 @@ copy_paste_mode: flip
 auto_augment: randaugment
 erasing: 0.4
 cfg: null
-tracker: botsort.yaml
-save_dir: C:\Users\shuttle\OneDrive\Programming\Python\EDAPGui - Stumpii-Develop\Yolo26\target-model-new
+tracker: tracktrack.yaml
+save_dir: C:\Users\shuttle\OneDrive\Programming\Python\EDAPGui - Stumpii-Develop\Yolo\target-model-new

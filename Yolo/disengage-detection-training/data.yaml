@@ -1,0 +1,8 @@
+path: ''
+train: images/train
+val: images/val
+test: images/test
+nc: 2
+names:
+  0: disengage
+  1: sco-active
