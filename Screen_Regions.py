@@ -1,4 +1,5 @@
 import json
+import math
 import os
 from copy import copy
 from dataclasses import dataclass
@@ -40,6 +41,10 @@ class Point:
     def to_list(self) -> [float, float]:
         return [self.x, self.y]
 
+    def distance_to(self, pt) -> float:
+        """ Returns the distance between two points """
+        return math.dist(self.to_list(), pt.to_list())
+
     @classmethod
     def from_xy(cls, xy_tuple: (float, float)):
         """ From (x, y) """
@@ -56,11 +61,12 @@ class Quad:
     It can be classified into various types, such as squares, rectangles, trapezoids, and rhombuses.
     """
 
-    def __init__(self, p1: Point = None, p2: Point = None, p3: Point = None, p4: Point = None):
+    def __init__(self, p1: Point = None, p2: Point = None, p3: Point = None, p4: Point = None, treat_as_rectange: bool = False):
         self.pt1: Point = p1
         self.pt2: Point = p2
         self.pt3: Point = p3
         self.pt4: Point = p4
+        self.treat_as_rectangle = treat_as_rectange # Simple way for user to identify that the quad is a rectangle
 
     @classmethod
     def from_list(cls, pt_list: [[float, float], [float, float], [float, float], [float, float]]):
@@ -152,9 +158,22 @@ class Quad:
 
     @property
     def center(self) -> Point:
-        cx = (self.pt1.x + self.pt2.x + self.pt3.x + self.pt4.x) / 4
-        cy = (self.pt1.y + self.pt2.y + self.pt3.y + self.pt4.y) / 4
+        cx = (self.left + self.right) / 2
+        cy = (self.top + self.bottom) / 2
         return Point(cx, cy)
+
+    @property
+    def is_rectangle(self) -> bool:
+        """ Returns if the quadrilateral is rectangle by determining the dist of each point to the center.
+         If they are all the same, it is a rectangle.
+         This takes some computation, so the treat_as_rectangle is a simple way for the user to indicate that
+         this should be treated as a rectangle."""
+        c = self.center
+        d_pt1 = self.pt1.distance_to(c)
+        d_pt2 = self.pt2.distance_to(c)
+        d_pt3 = self.pt3.distance_to(c)
+        d_pt4 = self.pt4.distance_to(c)
+        return d_pt1 == d_pt2 == d_pt3 == d_pt4
 
     def scale(self, fx: float, fy: float):
         """ Scales the quad from the center.
