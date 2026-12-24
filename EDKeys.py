@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import threading
 from os import environ, listdir
 import os
 from os.path import getmtime, isfile, join
@@ -323,6 +324,19 @@ class EDKeys:
                 sleep(repeat_delay)
             else:
                 sleep(self.key_repeat_delay)
+
+    def send_async(self, key_binding, hold=None, repeat=1, repeat_delay=None, state=None):
+        """ Send a key based on the defined keybind
+        @param key_binding: The key bind name (i.e. UseBoostJuice).
+        @param hold: The time to hold the key down in seconds.
+        @param repeat: Number of times to repeat the key.
+        @param repeat_delay: Time delay in seconds between repeats. If None, uses the default repeat delay.
+        @param state: Key state:
+            None - press and release (default).
+            1 - press (but don't release).
+            0 - release (a previous press state).
+        """
+        threading.Thread(target=self.send, args=[key_binding, hold, repeat, repeat_delay, state]).start()
 
     def release_all_keys(self):
         """Release all modifier keys and any currently tracked key presses to prevent stuck keys.
