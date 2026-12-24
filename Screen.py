@@ -78,7 +78,7 @@ def crop_image_pix(image, quad: Quad):
 class Screen:
     def __init__(self, cb):
         self.ap_ckb = cb
-        self.mss = mss.mss()
+        self.mss = mss.MSS()
         self.using_screen = True  # True to use screen, false to use an image. Set screen_image to the image
         self._screen_image = None  # Screen image captured from screen, or loaded by user for testing.
         self.screen_width = 0
@@ -262,7 +262,16 @@ class Screen:
             "mon": self.monitor_number,
         }
         try:
+            # Performance timing
+            # start = time.perf_counter()
+
             image = array(self.mss.grab(monitor))
+
+            # Performance timing
+            # end = time.perf_counter()
+            # elapsed = end - start
+            # print(f'get_screen {int(x_right - x_left)}x{int(y_bot - y_top)} time taken: {elapsed * 1000:.6f} mS ({1 / elapsed:.1f} FPS)')
+
         except Exception as e:
             self._warn_capture_failure(f"mss.grab() raised {type(e).__name__}: {e}")
             return None
@@ -393,4 +402,6 @@ if __name__ == "__main__":
 
     #while True:
     img = scr.get_screen_full()
+    img = scr.get_screen_rect_pct([0.2, 0.15, 0.8, 0.75])
+    img = scr.get_screen_rect_pct([0.33, 0.6, 0.46, 1.0])
     ii = 0
