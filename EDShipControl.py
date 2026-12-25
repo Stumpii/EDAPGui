@@ -92,17 +92,23 @@ class EDShipControl:
         @param rate: The rate of movement to move that angle in deg/seconds.
         @return: N/A
         """
+        # Reject input if the angle > 180 deg or the rate is > 200 deg/sec.
+        if abs(angle) > 180 or rate > 200:
+            return
+
         throttle = self.get_throttle_demand_dict()
         if throttle:
             c = convert_curve_to_float(throttle['RollRate'])
             if c:
                 # Add the new item. Conversion will sort them.
-                a = closest_angle(angle)
-                c[a] = round(rate, 2)
-                # Convert back to str which will sort the values automatically.
-                s = convert_curve_to_str(c)
-                if s:
-                    throttle['RollRate'] = s
+                a = closest_angle(abs(angle))
+                # Don't want to add a zero angle
+                if a > 0.01:
+                    c[a] = round(rate, 2)
+                    # Convert back to str which will sort the values automatically.
+                    s = convert_curve_to_str(c)
+                    if s:
+                        throttle['RollRate'] = s
 
             self.ap_ckb('log', f'Added a point to the {self.ap.speed_demand} '
                                f'Roll curve at {a} deg, {round(rate, 2)} deg/s.')
@@ -114,17 +120,23 @@ class EDShipControl:
         @param rate: The rate of movement to move that angle in deg/seconds.
         @return: N/A
         """
+        # Reject input if the angle > 180 deg or the rate is > 200 deg/sec.
+        if abs(angle) > 180 or rate > 200:
+            return
+
         throttle = self.get_throttle_demand_dict()
         if throttle:
             c = convert_curve_to_float(throttle['PitchRate'])
             if c:
                 # Add the new item. Conversion will sort them.
-                a = closest_angle(angle)
-                c[a] = round(rate, 2)
-                # Convert back to str which will sort the values automatically.
-                s = convert_curve_to_str(c)
-                if s:
-                    throttle['PitchRate'] = s
+                a = closest_angle(abs(angle))
+                # Don't want to add a zero angle
+                if a > 0.01:
+                    c[a] = round(rate, 2)
+                    # Convert back to str which will sort the values automatically.
+                    s = convert_curve_to_str(c)
+                    if s:
+                        throttle['PitchRate'] = s
 
             self.ap_ckb('log', f'Added a point to the {self.ap.speed_demand} '
                                f'Pitch curve at {a} deg, {round(rate, 2)} deg/s.')
@@ -136,19 +148,25 @@ class EDShipControl:
         @param rate: The rate of movement to move that angle in deg/seconds.
         @return: N/A
         """
+        # Reject input if the angle > 180 deg or the rate is > 200 deg/sec.
+        if abs(angle) > 180 or rate > 200:
+            return
+
         throttle = self.get_throttle_demand_dict()
         if throttle:
             c = convert_curve_to_float(throttle['YawRate'])
             if c:
                 # Add the new item. Conversion will sort them.
-                a = closest_angle(angle)
-                c[a] = round(rate, 2)
-                # Convert back to str which will sort the values automatically.
-                s = convert_curve_to_str(c)
-                if s:
-                    throttle['YawRate'] = s
-                    self.ap_ckb('log', f'Added a point to the {self.ap.speed_demand} '
-                                       f'Yaw curve at {a} deg, {round(rate, 2)} deg/s.')
+                a = closest_angle(abs(angle))
+                # Don't want to add a zero angle
+                if a > 0.01:
+                    c[a] = round(rate, 2)
+                    # Convert back to str which will sort the values automatically.
+                    s = convert_curve_to_str(c)
+                    if s:
+                        throttle['YawRate'] = s
+                        self.ap_ckb('log', f'Added a point to the {self.ap.speed_demand} '
+                                           f'Yaw curve at {a} deg, {round(rate, 2)} deg/s.')
 
     def get_throttle_demand_dict(self) -> ThrottleDemand | None:
         """
