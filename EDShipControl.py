@@ -2,8 +2,11 @@ from __future__ import annotations
 
 from typing import TypedDict
 
+import numpy as np
+from libpasteurize.fixes import fix_add_future_standard_library_import
+
 from EDAP_data import *
-from RPYLineEditor import convert_curve_to_float, convert_curve_to_str, closest_angle
+from RPYLineEditor import convert_curve_to_float, convert_curve_to_str, closest_angle, moving_average
 from Screen import set_focus_elite_window
 from StatusParser import StatusParser
 from time import sleep
@@ -33,9 +36,10 @@ class TargetOffset(TypedDict):
     roll: float # Roll in deg (ccw -180.0 to cw 180.0, 0.0 at the top)
     pit: float # Y in deg (-180.0 to 180.0, 0.0 in the center)
     yaw: float # X in deg (-180.0 to 180.0, 0.0 in the center)
-    r: float # Distance to pitch-yaw point
+    radius: float # Distance to pitch-yaw point
     occ: bool # Occluded (when True)
-
+    conf: float # Match confidence (0.0 - 1.0)
+    image: np.ndarray
 
 class CompassOffset(TypedDict):
     """
@@ -49,21 +53,33 @@ class CompassOffset(TypedDict):
     yaw: float # X in deg (-180.0 to 180.0, 0.0 in the center)
     pit_raw: float # Y in deg (-90.0 to 90.0, 0.0 in the center, even when nav point behind)
     yaw_raw: float # X in deg (-90.0 to 90.0, 0.0 in the center, even when nav point behind)
-    r: float # Distance to pitch-yaw point
+    radius: float # Distance to pitch-yaw point
+    conf: float # Match confidence (0.0 - 1.0)
+    image: np.ndarray
+    bad_roll: bool # Cannot determine Roll value
+    bad_pit: bool # Cannot determine Pitch value
+    bad_yaw: bool # Cannot determine Yaw value
 
 
 class CompassTargetOffset(TypedDict):
     """
     Dictionary containing navigation (compass) and/or Target information.
     """
-    roll: float
-    pit: float
-    yaw: float
-    tar_occ: bool
-    tar_behind: bool
-    used_nav: bool
-    used_tar: bool
-
+    roll: float # Roll in deg (ccw -180.0 to cw 180.0, 0.0 at the top)
+    pit: float # Y in deg (-180.0 to 180.0, 0.0 in the center)
+    yaw: float # X in deg (-180.0 to 180.0, 0.0 in the center)
+    pit_raw: float # Y in deg (-90.0 to 90.0, 0.0 in the center, even when nav point behind)
+    yaw_raw: float # X in deg (-90.0 to 90.0, 0.0 in the center, even when nav point behind)
+    radius: float # Distance to pitch-yaw point
+    tar_occ: bool # Occluded (when True)
+    tar_behind: bool # Target is behind
+    used_compass: bool # Used compass offset data
+    used_target: bool # Used target offset data
+    bad_roll: bool # Cannot determine Roll value
+    bad_pit: bool # Cannot determine Pitch value
+    bad_yaw: bool # Cannot determine Yaw value
+    compass_offset: CompassOffset | None
+    target_offset: TargetOffset | None
 
 class ThrottleDemand(TypedDict):
     """
@@ -72,6 +88,18 @@ class ThrottleDemand(TypedDict):
     RollRate: dict[str, float]
     PitchRate: dict[str, float]
     YawRate: dict[str, float]
+
+
+class ThrottleDemandArrays(TypedDict):
+    """
+    Dictionary containing target information.
+    """
+    Roll_Xs: list[float]
+    Roll_Ys: list[float]
+    Pitch_Xs: list[float]
+    Pitch_Ys: list[float]
+    Yaw_Xs: list[float]
+    Yaw_Ys: list[float]
 
 
 class EDShipControl:
@@ -110,8 +138,8 @@ class EDShipControl:
                     if s:
                         throttle['RollRate'] = s
 
-            self.ap_ckb('log', f'Added a point to the {self.ap.speed_demand} '
-                               f'Roll curve at {a} deg, {round(rate, 2)} deg/s.')
+                        self.ap_ckb('log', f'Added a point to the {self.ap.speed_demand} '
+                                           f'Roll curve at {a} deg, {round(rate, 2)} deg/s.')
 
     def add_to_pitch_curve(self, angle: float, rate: float):
         """
@@ -138,8 +166,8 @@ class EDShipControl:
                     if s:
                         throttle['PitchRate'] = s
 
-            self.ap_ckb('log', f'Added a point to the {self.ap.speed_demand} '
-                               f'Pitch curve at {a} deg, {round(rate, 2)} deg/s.')
+                        self.ap_ckb('log', f'Added a point to the {self.ap.speed_demand} '
+                                           f'Pitch curve at {a} deg, {round(rate, 2)} deg/s.')
 
     def add_to_yaw_curve(self, angle: float, rate: float):
         """
@@ -186,6 +214,7 @@ class EDShipControl:
 
         return None
 
+
     def goto_cockpit_view(self) -> bool:
         """ Goto cockpit view.
         @return: True once complete.
@@ -199,64 +228,25 @@ class EDShipControl:
 
         return True
 
-    def roll_clockwise_anticlockwise(self, deg: float, auto_tune: bool = False, cur_deg: float = 0.0) -> (
-            CompassTargetOffset | None):
+
+    def roll_clockwise_anticlockwise(self, deg: float, auto_tune: bool = False, cur_deg: float = 0.0, cur_offset: CompassTargetOffset | None = None) -> CompassTargetOffset | None:
         """ Roll in deg. (> 0.0 for roll right, < 0.0 for roll left)
         @param deg: The angle to turn in degrees
         @param auto_tune: Enable auto-tuning of ship
         @param cur_deg: Our current angle used for tuning
         @return: N/A.
         """
-        close = 8.0
+        close = 1.0
         abs_deg = abs(deg)
         htime = abs_deg / self.ap.rollrate
 
         if self.ap.speed_demand is None:
-            self.ap.set_throttle_50()
+            self.ap.set_throttle_75()
 
-        if self.ap.current_ship_cfg:
-            # Roll rate from ship config
-            if self.ap.speed_demand in self.ap.current_ship_cfg:
-                speed_demand = self.ap.current_ship_cfg[self.ap.speed_demand]
-                if 'RollRate' in speed_demand:
-                    last_deg = 0.0
-                    last_val = 0.0
-                    last_deg1 = 0.0
-                    last_val1 = 0.0
-                    for key, value in speed_demand['RollRate'].items():
-                        key_deg = float(key)
-                        if last_val == 0.0:
-                            # We want to clamp at the min recorded value because interpolating starting at 0.0 will
-                            # produce a large rate which will cause oscillation.
-                            last_val = value
-                            last_val1 = value
-
-                        if abs_deg <= key_deg:
-                            # Interpolate based on the last value and this value
-                            ratio_val = scale(abs_deg, last_deg, key_deg, last_val, value, False)
-                            self.ap_ckb('log',
-                                        f"Roll demand: {round(deg, 1)}. Interp value: {round(ratio_val, 2)} deg/s")
-
-                            htime = abs_deg / ratio_val
-
-                            last_deg1 = last_deg
-                            last_val1 = last_val
-                            last_deg = key_deg
-                            last_val = value
-                            break
-                        else:
-                            last_deg1 = last_deg
-                            last_val1 = last_val
-                            last_deg = key_deg
-                            last_val = value
-
-                    # Check if found one curve point and we are off the scale
-                    if abs_deg > last_deg and last_val > 0.0:
-                        # Extrapolate based on the last value and the value before this value
-                        ratio_val = scale(abs_deg, last_deg1, last_deg, last_val1, last_val, False)
-                        self.ap_ckb('log', f"Roll demand: {round(deg, 1)}. Extrap value: {round(ratio_val, 2)} deg/s")
-
-                        htime = abs_deg / ratio_val
+        # Get the rate for the current angle
+        rate = self.get_roll_rate(deg)
+        if rate:
+            htime = abs_deg / rate
 
         # Check if we are rolling right or left and perform the movement.
         if deg > 0.0:
@@ -269,87 +259,152 @@ class EDShipControl:
         sp = cur_deg - deg
         # Wait for ship to stabilize. Calc the delay from the angle 0 - 45 deg = 0.1 - 0.75 Sec. 45 deg is where the
         # rate no longer increases.
-        dly = scale(abs_deg, 0.0, 45.0, 0.5, 1.0, True)
+        dly = scale(abs_deg, 0.0, 45.0, 0.275, 0.75, True)
         sleep(dly)
 
         # Take current reading
         off = self.ap.get_compass_target_offset()
-        if off:
-            # Are we still too far away?
-            err = sp - off['roll']
-            if abs(err) > close:
-                # Add angle and time to curve
-                act_ang = abs(cur_deg - off['roll'])
-                rate = act_ang / htime
-                if auto_tune:
+        if off and cur_offset:
+            if auto_tune:
+                # Only autotune if the previous and current offsets used both compass or both target, but not a mix.
+                found = False
+                tar_deg = 0.0
+                cur_tar_deg = 0.0
+                act_ang = 0.0
+                act_rate = 0.0
+                if off['target_offset']['conf'] > 0.0 and cur_offset['target_offset']['conf'] > 0.0:
+                    tar_deg = off['target_offset']['roll']
+                    cur_tar_deg = cur_offset['target_offset']['roll']
+
+                    # Add angle and time to curve
+                    act_ang = abs(cur_tar_deg - tar_deg)
+                    act_rate = act_ang / htime
+
+                    found=True
+                    self.ap_ckb('log', f'roll_clockwise_anticlockwise: Target-Target tuning.')
+
+                elif off['compass_offset']['conf'] > 0.0 and cur_offset['compass_offset']['conf'] > 0.0:
+                    tar_deg = off['compass_offset']['roll']
+                    cur_tar_deg = cur_offset['compass_offset']['roll']
+
+                    # Add angle and time to curve
+                    act_ang = abs(cur_tar_deg - tar_deg)
+                    act_rate = act_ang / htime
+
+                    # Don't include compass detection for small angles
+                    if act_ang > 30.0:
+                        found = True
+                        self.ap_ckb('log', f'roll_clockwise_anticlockwise: Compass-Compass tuning.')
+
+                if found:
                     # Add a new point for the detected rate
-                    self.add_to_roll_curve(act_ang, rate)
-                    # Update the existing point as well
-                    self.add_to_roll_curve(abs_deg, rate)
-                else:
-                    c_ang = closest_angle(act_ang)
-                    # self.ap_ckb('log', f"Roll Tuning suggestion - Add {c_ang} deg with {round(rate, 2)} deg/s rate")
+                    self.add_to_roll_curve(act_ang, act_rate)
+
+                    # # If we did not move enough, then use this rate for the angle
+                    # if abs_deg > act_ang:
+                    #     # Update the existing point as well
+                    #     rat = act_ang / abs_deg
+                    #     if rate:
+                    #         self.add_to_roll_curve(abs_deg, rate * rat)
 
         # Return compass/target data or None
         return off
 
-    def pitch_up_down(self, deg: float, auto_tune: bool = False, cur_deg: float = 0.0) -> CompassTargetOffset | None:
+    def pitch_and_yaw(self, p_deg: float, y_deg: float, auto_tune: bool = False, p_cur_deg: float = 0.0, y_cur_deg: float = 0.0) -> CompassTargetOffset | None:
         """ Pitch in deg. (> 0.0 for pitch up, < 0.0 for pitch down)
         @param deg: The angle to turn in degrees
         @param auto_tune: Enable auto-tuning of ship
         @param cur_deg: Our current angle used for tuning
         @return: N/A.
         """
-        close = 0.5
+        close = 0.1
+        p_abs_deg = abs(p_deg)
+        y_abs_deg = abs(y_deg)
+        p_htime = p_abs_deg / self.ap.pitchrate
+        y_htime = y_abs_deg / self.ap.yawrate
+        
+        if self.ap.speed_demand is None:
+            self.ap.set_throttle_75()
+
+        # Get the rate for the current angle
+        p_rate = self.get_pitch_rate(p_deg)
+        if p_rate:
+            p_htime = p_abs_deg / p_rate
+        y_rate = self.get_yaw_rate(y_deg)
+        if y_rate:
+            y_htime = y_abs_deg / y_rate
+
+        # Check if we are pitching up or down and perform the movement.
+        if p_deg > 0.0:
+            self.keys.send_async('PitchUpButton', hold=p_htime)
+        else:
+            self.keys.send_async('PitchDownButton', hold=p_htime)
+
+        if y_deg > 0.0:
+            self.keys.send_async('YawRightButton', hold=y_htime)
+        else:
+            self.keys.send_async('YawLeftButton', hold=y_htime)
+            
+        # Calculate error
+        # Calc the position we want to achieve
+        sp = p_cur_deg - p_deg
+        # Wait for ship to stabilize. Calc the delay from the angle 0 - 30 deg = 0.1 - 0.5 Sec. 30 deg is where the
+        # rate no longer increases.
+        p_dly = scale(p_abs_deg, 0.0, 30.0, 0.3, 0.6, True) + p_htime
+        y_dly = scale(y_abs_deg, 0.0, 30.0, 0.5, 1.0, True) + y_htime
+        sleep(max(p_dly,y_dly))
+
+        # Take current reading
+        off = self.ap.get_compass_target_offset()
+        if off and False:
+            if auto_tune:
+                # Add angle and time to curve
+                p_act_ang = abs(p_cur_deg - off['pit'])
+                p_act_rate = p_act_ang / p_htime
+                # Add a new point for the detected rate
+                self.add_to_pitch_curve(p_act_ang, p_act_rate)
+
+                # If we did not move enough, then use this rate for the angle
+                if p_abs_deg > p_act_ang:
+                    # Update the existing point as well
+                    rat = p_act_ang / p_abs_deg
+                    if p_rate:
+                        self.add_to_pitch_curve(p_abs_deg, p_rate * rat)
+
+                # Add angle and time to curve
+                y_act_ang = abs(y_cur_deg - off['yaw'])
+                y_act_rate = y_act_ang / y_htime
+                # Add a new point for the detected rate
+                self.add_to_yaw_curve(y_act_ang, y_act_rate)
+
+                # If we did not move enough, then use this rate for the angle
+                if y_abs_deg > y_act_ang:
+                    # Update the existing point as well
+                    rat = y_act_ang / y_abs_deg
+                    if y_rate:
+                        self.add_to_yaw_curve(y_abs_deg, y_rate * rat)
+
+        # Return compass/target data or None
+        return off
+
+    def pitch_up_down(self, deg: float, auto_tune: bool = False, cur_deg: float = 0.0, cur_offset: CompassTargetOffset | None = None) -> CompassTargetOffset | None:
+        """ Pitch in deg. (> 0.0 for pitch up, < 0.0 for pitch down)
+        @param deg: The angle to turn in degrees
+        @param auto_tune: Enable auto-tuning of ship
+        @param cur_deg: Our current angle used for tuning
+        @return: N/A.
+        """
+        close = 0.1
         abs_deg = abs(deg)
         htime = abs_deg / self.ap.pitchrate
 
         if self.ap.speed_demand is None:
-            self.ap.set_throttle_50()
+            self.ap.set_throttle_75()
 
-        if self.ap.current_ship_cfg:
-            # Pitch rate from ship config
-            if self.ap.speed_demand in self.ap.current_ship_cfg:
-                speed_demand = self.ap.current_ship_cfg[self.ap.speed_demand]
-                if 'PitchRate' in speed_demand:
-                    last_deg = 0.0
-                    last_val = 0.0
-                    last_deg1 = 0.0
-                    last_val1 = 0.0
-                    for key, value in speed_demand['PitchRate'].items():
-                        key_deg = float(key)
-                        if last_val == 0.0:
-                            # We want to clamp at the min recorded value because interpolating starting at 0.0 will
-                            # produce a large rate which will cause oscillation.
-                            last_val = value
-                            last_val1 = value
-
-                        if abs_deg <= key_deg:
-                            # Interpolate based on the last value and this value
-                            ratio_val = scale(abs_deg, last_deg, key_deg, last_val, value, False)
-                            self.ap_ckb('log',
-                                        f"Pitch demand: {round(deg, 1)}. Interp value: {round(ratio_val, 2)} deg/s")
-
-                            htime = abs_deg / ratio_val
-
-                            last_deg1 = last_deg
-                            last_val1 = last_val
-                            last_deg = key_deg
-                            last_val = value
-                            break
-                        else:
-                            last_deg1 = last_deg
-                            last_val1 = last_val
-                            last_deg = key_deg
-                            last_val = value
-
-                    # Check if found one curve point and we are off the scale
-                    if abs_deg > last_deg and last_val > 0.0:
-                        # Extrapolate based on the last value and the value before this value
-                        ratio_val = scale(abs_deg, last_deg1, last_deg, last_val1, last_val, False)
-                        self.ap_ckb('log', f"Pitch demand: {round(deg, 1)}. Extrap value: {round(ratio_val, 2)} deg/s")
-
-                        htime = abs_deg / ratio_val
+        # Get the rate for the current angle
+        rate = self.get_pitch_rate(deg)
+        if rate:
+            htime = abs_deg / rate
 
         # Check if we are pitching up or down and perform the movement.
         if deg > 0.0:
@@ -362,87 +417,93 @@ class EDShipControl:
         sp = cur_deg - deg
         # Wait for ship to stabilize. Calc the delay from the angle 0 - 30 deg = 0.1 - 0.5 Sec. 30 deg is where the
         # rate no longer increases.
-        dly = scale(abs_deg, 0.0, 30.0, 0.5, 0.75, True)
+        dly = scale(abs_deg, 0.0, 30.0, 0.3, 0.6, True)
         sleep(dly)
+
+        # # Get first reference
+        # off = self.ap.get_compass_target_offset()
+        # if not off:
+        #     return None
+        #
+        # # Wait until we stop moving, up to a max time
+        # timeout = 1.0
+        # start_time = time.time()
+        # while (time.time() - start_time) < timeout:
+        #     off_last = off
+        #     off = self.ap.get_compass_target_offset()
+        #     if not off:
+        #         return None
+        #     # Has target stopped moving?
+        #     if abs(off['pit'] - off_last['pit']) < 0.25:
+        #         print(f"pit ang: {abs_deg} delay time: {time.time() - start_time}")
+        #         break
 
         # Take current reading
         off = self.ap.get_compass_target_offset()
-        if off:
-            # Are we still too far away?
-            err = sp - off['pit']
-            if abs(err) > close:
-                # Add angle and time to curve
-                act_ang = abs(cur_deg - off['pit'])
-                rate = act_ang / htime
-                if auto_tune:
+        if off and cur_offset:
+            if auto_tune:
+                # Only autotune if the previous and current offsets used both compass or both target, but not a mix.
+                found = False
+                tar_deg = 0.0
+                cur_tar_deg = 0.0
+                act_ang = 0.0
+                act_rate = 0.0
+                if off['target_offset']['conf'] > 0.0 and cur_offset['target_offset']['conf'] > 0.0:
+                    tar_deg = off['target_offset']['pit']
+                    cur_tar_deg = cur_offset['target_offset']['pit']
+
+                    # Add angle and time to curve
+                    act_ang = abs(cur_deg - off['pit'])
+                    act_rate = act_ang / htime
+
+                    found = True
+                    self.ap_ckb('log', f'pitch_up_down: Target-Target tuning.')
+
+                elif off['compass_offset']['conf'] > 0.0 and cur_offset['compass_offset']['conf'] > 0.0:
+                    tar_deg = off['compass_offset']['pit']
+                    cur_tar_deg = cur_offset['compass_offset']['pit']
+
+                    # Add angle and time to curve
+                    act_ang = abs(cur_deg - off['pit'])
+                    act_rate = act_ang / htime
+
+                    # Don't include compass detection for small angles
+                    if act_ang > 30.0:
+                        found = True
+                        self.ap_ckb('log', f'pitch_up_down: Compass-Compass tuning.')
+
+                if found:
                     # Add a new point for the detected rate
-                    self.add_to_pitch_curve(act_ang, rate)
-                    # Update the existing point as well
-                    self.add_to_pitch_curve(abs_deg, rate)
-                else:
-                    c_ang = closest_angle(act_ang)
-                    # self.ap_ckb('log', f"Pitch Tuning suggestion - Add {c_ang} deg with {round(rate, 2)} deg/s rate")
+                    self.add_to_pitch_curve(act_ang, act_rate)
+
+                    # # If we did not move enough, then use this rate for the angle
+                    # if abs_deg > act_ang:
+                    #     # Update the existing point as well
+                    #     rat = act_ang / abs_deg
+                    #     if rate:
+                    #         self.add_to_pitch_curve(abs_deg, rate * rat)
 
         # Return compass/target data or None
         return off
 
-    def yaw_right_left(self, deg: float, auto_tune: bool = False, cur_deg: float = 0.0) -> CompassTargetOffset | None:
+    def yaw_right_left(self, deg: float, auto_tune: bool = False, cur_deg: float = 0.0, cur_offset: CompassTargetOffset | None = None) -> CompassTargetOffset | None:
         """ Yaw in deg. (> 0.0 for yaw right, < 0.0 for yaw left)
         @param deg: The angle to turn in degrees
         @param auto_tune: Enable auto-tuning of ship
         @param cur_deg: Our current angle used for tuning
         @return: N/A.
         """
-        close = 0.5
+        close = 0.1
         abs_deg = abs(deg)
         htime = abs_deg / self.ap.yawrate
 
         if self.ap.speed_demand is None:
-            self.ap.set_throttle_50()
+            self.ap.set_throttle_75()
 
-        if self.ap.current_ship_cfg:
-            # Yaw rate from ship config
-            if self.ap.speed_demand in self.ap.current_ship_cfg:
-                speed_demand = self.ap.current_ship_cfg[self.ap.speed_demand]
-                if 'YawRate' in speed_demand:
-                    last_deg = 0.0
-                    last_val = 0.0
-                    last_deg1 = 0.0
-                    last_val1 = 0.0
-                    for key, value in speed_demand['YawRate'].items():
-                        key_deg = float(key)
-                        if last_val == 0.0:
-                            # We want to clamp at the min recorded value because interpolating starting at 0.0 will
-                            # produce a large rate which will cause oscillation.
-                            last_val = value
-                            last_val1 = value
-
-                        if abs_deg <= key_deg:
-                            # Interpolate based on the last value and this value
-                            ratio_val = scale(abs_deg, last_deg, key_deg, last_val, value, False)
-                            self.ap_ckb('log',
-                                        f"Yaw demand: {round(deg, 1)}. Interp value: {round(ratio_val, 2)} deg/s")
-
-                            htime = abs_deg / ratio_val
-
-                            last_deg1 = last_deg
-                            last_val1 = last_val
-                            last_deg = key_deg
-                            last_val = value
-                            break
-                        else:
-                            last_deg1 = last_deg
-                            last_val1 = last_val
-                            last_deg = key_deg
-                            last_val = value
-
-                    # Check if found one curve point and we are off the scale
-                    if abs_deg > last_deg and last_val > 0.0:
-                        # Extrapolate based on the last value and the value before this value
-                        ratio_val = scale(abs_deg, last_deg1, last_deg, last_val1, last_val, False)
-                        self.ap_ckb('log', f"Yaw demand: {round(deg, 1)}. Extrap value: {round(ratio_val, 2)} deg/s")
-
-                        htime = abs_deg / ratio_val
+        # Get the rate for the current angle
+        rate = self.get_yaw_rate(deg)
+        if rate:
+            htime = abs_deg / rate
 
         # Check if we are yawing right or left and perform the movement.
         if deg > 0.0:
@@ -456,26 +517,71 @@ class EDShipControl:
         sp = cur_deg - deg
         # Wait for ship to stabilize. Calc the delay from the angle 0 - 30 deg = 0.1 - 0.4 Sec. 30 deg is where the
         # rate no longer increases.
-        dly = scale(abs_deg, 0.0, 30.0, 0.5, 0.75, True)
+        dly = scale(abs_deg, 0.0, 30.0, 0.5, 1.0, True)
         sleep(dly)
+
+        # # Get first reference
+        # off = self.ap.get_compass_target_offset()
+        # if not off:
+        #     return None
+        #
+        # # Wait until we stop moving, up to a max time
+        # timeout = 1.0
+        # start_time = time.time()
+        # while (time.time() - start_time) < timeout:
+        #     off_last = off
+        #     off = self.ap.get_compass_target_offset()
+        #     if not off:
+        #         return None
+        #     # Has target stopped moving?
+        #     if abs(off['yaw'] - off_last['yaw']) < 0.25:
+        #         print(f"yaw ang: {abs_deg} delay time: {time.time() - start_time}")
+        #         break
 
         # Take current reading
         off = self.ap.get_compass_target_offset()
-        if off:
-            # Are we still too far away?
-            err = sp - off['yaw']
-            if abs(err) > close:
-                # Add angle and time to curve
-                act_ang = abs(cur_deg - off['yaw'])
-                rate = act_ang / htime
-                if auto_tune:
+        if off and cur_offset:
+            if auto_tune:
+                # Only autotune if the previous and current offsets used both compass or both target, but not a mix.
+                found = False
+                tar_deg = 0.0
+                cur_tar_deg = 0.0
+                act_ang = 0.0
+                act_rate = 0.0
+                if off['target_offset']['conf'] > 0.0 and cur_offset['target_offset']['conf'] > 0.0:
+                    tar_deg = off['target_offset']['yaw']
+                    cur_tar_deg = cur_offset['target_offset']['yaw']
+
+                    # Add angle and time to curve
+                    act_ang = abs(cur_deg - off['yaw'])
+                    act_rate = act_ang / htime
+
+                    found = True
+                    self.ap_ckb('log', f'yaw_right_left: Target-Target tuning.')
+
+                elif off['compass_offset']['conf'] > 0.0 and cur_offset['compass_offset']['conf'] > 0.0:
+                    tar_deg = off['compass_offset']['yaw']
+                    cur_tar_deg = cur_offset['compass_offset']['yaw']
+
+                    # Add angle and time to curve
+                    act_ang = abs(cur_deg - off['yaw'])
+                    act_rate = act_ang / htime
+
+                    # Don't include compass detection for small angles
+                    if act_ang > 30.0:
+                        found = True
+                        self.ap_ckb('log', f'yaw_right_left: Compass-Compass tuning.')
+
+                if found:
                     # Add a new point for the detected rate
-                    self.add_to_yaw_curve(act_ang, rate)
-                    # Update the existing point as well
-                    self.add_to_yaw_curve(abs_deg, rate)
-                else:
-                    c_ang = closest_angle(act_ang)
-                    # self.ap_ckb('log', f"Yaw Tuning suggestion - Add {c_ang} deg with {round(rate, 2)} deg/s rate")
+                    self.add_to_yaw_curve(act_ang, act_rate)
+
+                    # # If we did not move enough, then use this rate for the angle
+                    # if abs_deg > act_ang:
+                    #     # Update the existing point as well
+                    #     rat = act_ang / abs_deg
+                    #     if rate:
+                    #         self.add_to_yaw_curve(abs_deg, rate * rat)
 
         # Return compass/target data or None
         return off
@@ -734,6 +840,193 @@ class EDShipControl:
         sleep(0.25)
         # self.ap.set_speed_50()
         self.yaw_right_left(angle)
+
+    def get_yaw_rate(self, deg: float) -> float | None:
+        """
+        Gets the yaw rate for the current target angle at the current throttle value.
+        :param deg: The current target angle (deg).
+        :return: The roll rate (deg/s)
+        """
+        abs_deg = abs(deg)
+        ratio_val = None
+
+        throttle_demand = self.get_throttle_demand_arrays()
+        if throttle_demand:
+            # Interpolate in curve
+            ratio_val: float = np.interp(abs_deg, throttle_demand['Yaw_Xs'], throttle_demand['Yaw_Ys'])
+            # Check if we are outside the data set and extrapolate
+            if ratio_val == throttle_demand['Yaw_Ys'][0] or ratio_val == throttle_demand['Yaw_Ys'][-1]:
+                # Extrapolate from the end points.
+                ratio_val = scale(abs_deg, throttle_demand['Yaw_Xs'][0], throttle_demand['Yaw_Xs'][-1],
+                                  throttle_demand['Yaw_Ys'][0], throttle_demand['Yaw_Ys'][-1], False)
+
+            # self.ap_ckb('log', f"Yaw demand: {round(deg, 1)}. Interp value: {round(ratio_val, 2)} deg/s")
+            return ratio_val
+
+        return ratio_val
+
+    def get_throttle_demand_arrays(self) -> ThrottleDemandArrays | None:
+        """
+        Gets the current RPY tuning curve for the current ship. Or None if neither are valid.
+        @return: The ThrottleDemand dict containing the RPY curves:
+            {   'RollRate': dict[str, float],
+                'PitchRate': dict[str, float],
+                'YawRate': dict[str, float] }
+        """
+        # Check if a ship config loaded
+        if self.ap.current_ship_cfg:
+            # Check the throttle demand is in the ship config
+            if self.ap.speed_demand in self.ap.current_ship_cfg:
+                # Select the throttle demand
+
+                td = self.ap.current_ship_cfg[self.ap.speed_demand]
+                roll_rate = convert_curve_to_float(td['RollRate'])
+                pitch_rate = convert_curve_to_float(td['PitchRate'])
+                yaw_rate = convert_curve_to_float(td['YawRate'])
+
+                if roll_rate and pitch_rate and yaw_rate:
+                    roll_xs = list(roll_rate.keys())
+                    roll_ys = list(roll_rate.values())
+                    roll_ys = list(moving_average(roll_ys))
+                    pitch_xs = list(pitch_rate.keys())
+                    pitch_ys = list(pitch_rate.values())
+                    pitch_ys = list(moving_average(pitch_ys))
+                    yaw_xs = list(yaw_rate.keys())
+                    yaw_ys = list(yaw_rate.values())
+                    yaw_ys = list(moving_average(yaw_ys))
+                    throttle_demand: ThrottleDemandArrays = {'Roll_Xs': roll_xs, 'Roll_Ys': roll_ys,
+                                                         'Pitch_Xs': pitch_xs, 'Pitch_Ys': pitch_ys,
+                                                         'Yaw_Xs': yaw_xs,'Yaw_Ys': yaw_ys}
+                    return throttle_demand
+
+        return None
+
+    def get_roll_rate(self, deg: float) -> float | None:
+        """
+        Gets the roll rate for the current target angle at the current throttle value.
+        :param deg: The current target angle (deg).
+        :return: The roll rate (deg/s)
+        """
+        abs_deg = abs(deg)
+        ratio_val = None
+
+        throttle_demand = self.get_throttle_demand_arrays()
+        if throttle_demand:
+            # Interpolate in curve
+            ratio_val: float = np.interp(abs_deg, throttle_demand['Roll_Xs'], throttle_demand['Roll_Ys'])
+            # Check if we are outside the data set and extrapolate
+            if ratio_val == throttle_demand['Roll_Ys'][0] or ratio_val == throttle_demand['Roll_Ys'][-1]:
+                # Extrapolate from the end points.
+                ratio_val = scale(abs_deg, throttle_demand['Roll_Xs'][0], throttle_demand['Roll_Xs'][-1],
+                                  throttle_demand['Roll_Ys'][0], throttle_demand['Roll_Ys'][-1], False)
+
+            # self.ap_ckb('log', f"Roll demand: {round(deg, 1)}. Interp value: {round(ratio_val, 2)} deg/s")
+            return ratio_val
+
+        return ratio_val
+
+    def get_pitch_rate(self, deg: float) -> float | None:
+        """
+        Gets the pitch rate for the current target angle at the current throttle value.
+        :param deg: The current target angle (deg).
+        :return: The roll rate (deg/s)
+        """
+        abs_deg = abs(deg)
+        ratio_val = None
+
+        throttle_demand = self.get_throttle_demand_arrays()
+        if throttle_demand:
+            # Interpolate in curve
+            ratio_val: float = np.interp(abs_deg, throttle_demand['Pitch_Xs'], throttle_demand['Pitch_Ys'])
+            # Check if we are outside the data set and extrapolate
+            if ratio_val == throttle_demand['Pitch_Ys'][0] or ratio_val == throttle_demand['Pitch_Ys'][-1]:
+                # Extrapolate from the end points.
+                ratio_val = scale(abs_deg, throttle_demand['Pitch_Xs'][0], throttle_demand['Pitch_Xs'][-1],
+                                  throttle_demand['Pitch_Ys'][0], throttle_demand['Pitch_Ys'][-1], False)
+
+            # self.ap_ckb('log', f"Pitch demand: {round(deg, 1)}. Interp value: {round(ratio_val, 2)} deg/s")
+            return ratio_val
+
+        return ratio_val
+
+
+
+    def roll_and_pitch(self, r_deg: float, p_deg: float, auto_tune: bool = False, r_cur_deg: float = 0.0, p_cur_deg: float = 0.0) -> CompassTargetOffset | None:
+        """ Roll in deg. (> 0.0 for roll right, < 0.0 for roll left)
+        @param r_deg: The angle to turn in degrees
+        @param p_deg: The angle to turn in degrees
+        @param auto_tune: Enable auto-tuning of ship
+        @param cur_deg: Our current angle used for tuning
+        @return: N/A.
+        """
+        r_abs_deg = abs(r_deg)
+        p_abs_deg = abs(p_deg)
+        r_htime = r_abs_deg / self.ap.rollrate
+        p_htime = p_abs_deg / self.ap.pitchrate
+
+        if self.ap.speed_demand is None:
+            self.ap.set_throttle_75()
+
+        # Get the rate for the current angle
+        r_rate = self.get_roll_rate(r_deg)
+        if r_rate:
+            r_htime = r_abs_deg / r_rate
+        p_rate = self.get_pitch_rate(p_deg)
+        if p_rate:
+            p_htime = p_abs_deg / p_rate
+
+        # Check if we are rolling right or left and perform the movement.
+        if r_deg > 0.0:
+            self.keys.send('RollRightButton', hold=r_htime) # We don't use async because we need roll to complete first
+        else:
+            self.keys.send('RollLeftButton', hold=r_htime) # We don't use async because we need roll to complete first
+
+        if p_deg > 0.0:
+            self.keys.send('PitchUpButton', hold=p_htime)
+        else:
+            self.keys.send('PitchDownButton', hold=p_htime)
+
+        # Calculate error
+        # Calc the position we want to achieve
+        sp = r_cur_deg - r_deg
+        # Wait for ship to stabilize. Calc the delay from the angle 0 - 45 deg = 0.1 - 0.75 Sec. 45 deg is where the
+        # rate no longer increases.
+        r_dly = scale(r_abs_deg, 0.0, 45.0, 0.275, 0.75, True) + r_htime
+        p_dly = scale(p_abs_deg, 0.0, 30.0, 0.3, 0.6, True) + p_htime
+        sleep(max(r_dly,p_dly))
+
+        # Take current reading
+        off = self.ap.get_compass_target_offset()
+        if off and False:
+            if auto_tune:
+                # Add angle and time to curve
+                r_act_ang = abs(r_cur_deg - off['roll'])
+                r_act_rate = r_act_ang / r_htime
+                # Add a new point for the detected rate
+                self.add_to_roll_curve(r_act_ang, r_act_rate)
+
+                # If we did not move enough, then use this rate for the angle
+                if r_abs_deg > r_act_ang:
+                    # Update the existing point as well
+                    rat = r_act_ang / r_abs_deg
+                    if r_rate:
+                        self.add_to_roll_curve(r_abs_deg, r_rate * rat)
+
+                # Add angle and time to curve
+                p_act_ang = abs(p_cur_deg - off['pit'])
+                p_act_rate = p_act_ang / p_htime
+                # Add a new point for the detected rate
+                self.add_to_pitch_curve(p_act_ang, p_act_rate)
+
+                # If we did not move enough, then use this rate for the angle
+                if p_abs_deg > p_act_ang:
+                    # Update the existing point as well
+                    rat = p_act_ang / p_abs_deg
+                    if p_rate:
+                        self.add_to_pitch_curve(p_abs_deg, p_rate * rat)
+
+        # Return compass/target data or None
+        return off
 
 
 def main():
