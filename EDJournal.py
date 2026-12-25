@@ -209,6 +209,8 @@ def check_station_type(station_type: str, station_name: str, station_services: l
 
     elif station_type_upper == 'Outpost'.upper():
         return StationType.Outpost
+    elif station_type_upper == 'OnFootSettlement'.upper():
+        return StationType.OnFootSettlement
     else:
         # Default to starport
         print(f"Unknown station type: {station_type}. Please contact the developers for it to be added to 'check_station_type'.")
