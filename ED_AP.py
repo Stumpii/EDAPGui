@@ -516,22 +516,22 @@ class EDAutopilot:
             spd_dmd_dict = current_ship_cfg[spd_dmd]
             if 'RollRate' not in spd_dmd_dict:
                 self.ap_ckb('log', "WARNING: Perform Roll Calibration on this ship.")
-                # Default roll rates at 5, 45 and 90 deg
-                spd_dmd_dict['RollRate'] = {"5.0": self.rollrate / 2,
+                # Default roll rates at 0.1, 45 and 180 deg
+                spd_dmd_dict['RollRate'] = {"0.1": self.rollrate / 2,
                                             "45.0": self.rollrate,
-                                            "60.0": self.rollrate}
+                                            "180.0": self.rollrate}
             if 'PitchRate' not in spd_dmd_dict:
                 self.ap_ckb('log', "WARNING: Perform Pitch Calibration on this ship.")
-                # Default pitch rates at 0.5, 30 and 90 deg
-                spd_dmd_dict['PitchRate'] = {"0.5": self.pitchrate / 2,
+                # Default pitch rates at 0.1, 30 and 180 deg
+                spd_dmd_dict['PitchRate'] = {"0.1": self.pitchrate / 2,
                                              "30.0": self.pitchrate,
-                                             "60.0": self.pitchrate}
+                                             "180.0": self.pitchrate}
             if 'YawRate' not in spd_dmd_dict:
                 self.ap_ckb('log', "WARNING: Perform Yaw Calibration on this ship.")
-                # Default yaw rates at 0.5, 30 and 90 deg
-                spd_dmd_dict['YawRate'] = {"0.5": self.yawrate / 2,
+                # Default yaw rates at 0.1, 30 and 180 deg
+                spd_dmd_dict['YawRate'] = {"0.1": self.yawrate / 2,
                                            "30.0": self.yawrate,
-                                           "60.0": self.yawrate}
+                                           "180.0": self.yawrate}
 
     def update_overlay(self):
         """ Draw the overlay data on the ED Window """
