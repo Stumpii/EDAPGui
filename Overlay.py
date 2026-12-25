@@ -203,9 +203,9 @@ class Overlay:
         """ Removes rectangle, text and floating text overlays. Does not force a redraw."""
         with self.cleanup_lock:
             self.lines.clear()
-        self.quadrilaterals.clear()
-        self.text.clear()
-        self.floating_text.clear()
+            self.quadrilaterals.clear()
+            self.text.clear()
+            self.floating_text.clear()
 
     def overlay_remove_rect(self, key):
         """ Removes a rectangle overlay. Does not force a redraw."""
@@ -295,8 +295,8 @@ class Overlay:
             win32gui.SelectObject(hdc, pin_thin)
             win32gui.Rectangle(hdc, int(pt1[0]), int(pt1[1]), int(pt2[0]), int(pt2[1]))
         else:
-            len_wid = wid / 5
-            len_hgt = hgt / 5
+            len_wid = wid / 8
+            len_hgt = hgt / 8
             half_wid = wid/ 2
             half_hgt = hgt/ 2
             tic_len = thick-1
@@ -306,11 +306,11 @@ class Overlay:
             win32gui.LineTo  (hdc, int(pt1[0]+len_wid),     int(pt1[1]))
 
             win32gui.SelectObject(hdc, pin_thin)
-            win32gui.MoveToEx(hdc, int(pt1[0]+(2*len_wid)), int(pt1[1]))
-            win32gui.LineTo  (hdc, int(pt1[0]+(3*len_wid)), int(pt1[1]))
+            win32gui.MoveToEx(hdc, int(pt1[0]+half_wid-len_wid), int(pt1[1]))
+            win32gui.LineTo  (hdc, int(pt1[0]+half_wid+len_wid), int(pt1[1]))
 
             win32gui.SelectObject(hdc, pin_thick)
-            win32gui.MoveToEx(hdc, int(pt1[0]+(4*len_wid)), int(pt1[1]))
+            win32gui.MoveToEx(hdc, int(pt2[0]-len_wid),     int(pt1[1]))
             win32gui.LineTo  (hdc, int(pt2[0]),             int(pt1[1]))
 
             # top tic
@@ -322,12 +322,13 @@ class Overlay:
             win32gui.LineTo  (hdc, int(pt1[0]+len_wid),     int(pt2[1]))
 
             win32gui.SelectObject(hdc, pin_thin)
-            win32gui.MoveToEx(hdc, int(pt1[0]+(2*len_wid)), int(pt2[1]))
-            win32gui.LineTo  (hdc, int(pt1[0]+(3*len_wid)), int(pt2[1]))
+            win32gui.MoveToEx(hdc, int(pt1[0]+half_wid-len_wid), int(pt2[1]))
+            win32gui.LineTo  (hdc, int(pt1[0]+half_wid+len_wid), int(pt2[1]))
 
             win32gui.SelectObject(hdc, pin_thick)
-            win32gui.MoveToEx(hdc, int(pt1[0]+(4*len_wid)), int(pt2[1]))
+            win32gui.MoveToEx(hdc, int(pt2[0]-len_wid),     int(pt2[1]))
             win32gui.LineTo  (hdc, int(pt2[0]),             int(pt2[1]))
+
             # bot tic
             win32gui.MoveToEx(hdc, int(pt1[0]+half_wid),    int(pt2[1]))
             win32gui.LineTo  (hdc, int(pt1[0]+half_wid),    int(pt2[1])+tic_len)
@@ -337,11 +338,11 @@ class Overlay:
             win32gui.LineTo  (hdc, int(pt1[0]),  int(pt1[1]+len_hgt))
 
             win32gui.SelectObject(hdc, pin_thin)
-            win32gui.MoveToEx(hdc, int(pt1[0]),  int(pt1[1]+(2*len_hgt)))
-            win32gui.LineTo  (hdc, int(pt1[0]),  int(pt1[1]+(3*len_hgt)))
+            win32gui.MoveToEx(hdc, int(pt1[0]),  int(pt1[1]+half_wid-len_hgt))
+            win32gui.LineTo  (hdc, int(pt1[0]),  int(pt1[1]+half_wid+len_hgt))
 
             win32gui.SelectObject(hdc, pin_thick)
-            win32gui.MoveToEx(hdc, int(pt1[0]),  int(pt1[1]+(4*len_hgt)))
+            win32gui.MoveToEx(hdc, int(pt1[0]),  int(pt2[1]-len_hgt))
             win32gui.LineTo  (hdc, int(pt1[0]),  int(pt2[1]))
 
             # left tic
@@ -353,12 +354,13 @@ class Overlay:
             win32gui.LineTo  (hdc, int(pt2[0]),  int(pt1[1]+len_hgt))
 
             win32gui.SelectObject(hdc, pin_thin)
-            win32gui.MoveToEx(hdc, int(pt2[0]),  int(pt1[1]+(2*len_hgt)))
-            win32gui.LineTo  (hdc, int(pt2[0]),  int(pt1[1]+(3*len_hgt)))
+            win32gui.MoveToEx(hdc, int(pt2[0]),  int(pt1[1]+half_wid-len_hgt))
+            win32gui.LineTo  (hdc, int(pt2[0]),  int(pt1[1]+half_wid+len_hgt))
 
             win32gui.SelectObject(hdc, pin_thick)
-            win32gui.MoveToEx(hdc, int(pt2[0]),  int(pt1[1]+(4*len_hgt)))
+            win32gui.MoveToEx(hdc, int(pt2[0]),  int(pt2[1]-len_hgt))
             win32gui.LineTo  (hdc, int(pt2[0]),  int(pt2[1]))
+
             # right tic
             win32gui.MoveToEx(hdc, int(pt2[0]),    int(pt1[1]+half_hgt))
             win32gui.LineTo  (hdc, int(pt2[0]+tic_len),   int(pt1[1]+half_hgt))
@@ -424,8 +426,12 @@ class Overlay:
                 #for i, key in enumerate(quadrilaterals):
                 for key in list(self.quadrilaterals.keys()):
                     #print(lines[key])
-                    Overlay.overlay_draw_quad(hdc, self.quadrilaterals[key][0], win32con.PS_SOLID, self.quadrilaterals[key][1],
-                                              self.quadrilaterals[key][2])
+                    if self.quadrilaterals[key][0].treat_as_rectangle:
+                        Overlay.overlay_draw_rect(hdc, self.quadrilaterals[key][0].top_left.to_list(), self.quadrilaterals[key][0].bottom_right.to_list(), win32con.PS_SOLID,
+                                                  self.quadrilaterals[key][1], self.quadrilaterals[key][2])
+                    else:
+                        Overlay.overlay_draw_quad(hdc, self.quadrilaterals[key][0], win32con.PS_SOLID, self.quadrilaterals[key][1],
+                                                  self.quadrilaterals[key][2])
 
                 #for i, key in enumerate(text):
                 for key in list(self.text.keys()):
