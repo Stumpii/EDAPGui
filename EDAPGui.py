@@ -383,26 +383,30 @@ class APGui:
             # TODO - Enable these to allow pips to be controlled by EDAP when using the defined keys (tbd). Not called at the moment.
             print('up')
             if ((self.ed_ap.status.get_flag(FlagsInMainShip) or self.ed_ap.status.get_flag(FlagsInFighter))
+                    and self.ed_ap.status.get_flag(FlagsHardpointsDeployed)
                     and self.ed_ap.status.get_gui_focus() == GuiFocusNoFocus):
-                self.ed_ap.keys.send('ResetPowerDistribution')
-                self.ed_ap.keys.send('IncreaseEnginesPower', repeat=3)
+                self.ed_ap.keys.send('ResetPowerDistribution', hold=0.1)
+                self.ed_ap.keys.send('IncreaseEnginesPower', repeat=3, hold=0.1, repeat_delay=0.05)
         elif msg == 'down':
             print('down')
             if ((self.ed_ap.status.get_flag(FlagsInMainShip) or self.ed_ap.status.get_flag(FlagsInFighter))
+                    and self.ed_ap.status.get_flag(FlagsHardpointsDeployed)
                     and self.ed_ap.status.get_gui_focus() == GuiFocusNoFocus):
-                self.ed_ap.keys.send('ResetPowerDistribution')
+                self.ed_ap.keys.send('ResetPowerDistribution', hold=0.1)
         elif msg == 'left':
             print('left')
             if ((self.ed_ap.status.get_flag(FlagsInMainShip) or self.ed_ap.status.get_flag(FlagsInFighter))
+                    and self.ed_ap.status.get_flag(FlagsHardpointsDeployed)
                     and self.ed_ap.status.get_gui_focus() == GuiFocusNoFocus):
-                self.ed_ap.keys.send('ResetPowerDistribution')
-                self.ed_ap.keys.send('IncreaseSystemsPower', repeat=3)
+                self.ed_ap.keys.send('ResetPowerDistribution', hold=0.1)
+                self.ed_ap.keys.send('IncreaseSystemsPower', repeat=3, hold=0.1, repeat_delay=0.05)
         elif msg == 'right':
             print('right')
             if ((self.ed_ap.status.get_flag(FlagsInMainShip) or self.ed_ap.status.get_flag(FlagsInFighter))
+                    and self.ed_ap.status.get_flag(FlagsHardpointsDeployed)
                     and self.ed_ap.status.get_gui_focus() == GuiFocusNoFocus):
-                self.ed_ap.keys.send('ResetPowerDistribution')
-                self.ed_ap.keys.send('IncreaseWeaponsPower', repeat=3)
+                self.ed_ap.keys.send('ResetPowerDistribution', hold=0.1)
+                self.ed_ap.keys.send('IncreaseWeaponsPower', repeat=3, hold=0.1, repeat_delay=0.05)
 
     def update_ship_cfg(self):
         """
