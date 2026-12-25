@@ -3341,57 +3341,9 @@ def main():
 
     ed_ap = EDAutopilot(cb=dummy_cb, do_thread=False)
 
-    # for x in range(10):
-    #     ed_ap.keys.send('RollLeftButton', 0.04)
-    # sleep(1)
-
     set_focus_elite_window()
     ed_ap.set_throttle_50()
     sleep(0.25)
-
-    tar_off = ed_ap.get_target_offset(ed_ap.scrReg)
-    if tar_off:
-        off = tar_off
-        logger.debug(f"sc_target_align before: pit:{off['pit']} yaw: {off['yaw']} ")
-
-    # ed_ap.rotateLeft(1)
-    x = 10
-    ed_ap.pitchrate = 16.0
-    ed_ap.ship_control.pitch_up_down(-x)
-
-    sleep(.5)
-
-    tar_off = ed_ap.get_target_offset(ed_ap.scrReg)
-    if tar_off:
-        off = tar_off
-        logger.debug(f"sc_target_align after: pit:{off['pit']} yaw: {off['yaw']} ")
-
-    sleep(.5)
-
-    ed_ap.ship_control.pitch_up_down(x)
-
-    # ed_ap.yawLeft(1)
-
-    # for x in range(10):
-    #     ed_ap.keys.send('PitchUpButton', 0.04)
-    # sleep(1)
-    # for x in range(10):
-    #     ed_ap.keys.send('YawLeftButton', 0.04)
-    #
-    #     target_align(scrReg)
-    #     print("Calling nav_align")
-    #     ed_ap.nav_align(ed_ap.scrReg)
-    #     ed_ap.fss_detect_elw(ed_ap.scrReg)
-    #
-    #     loc = get_destination_offset(scrReg)
-    #     print("get_dest: " +str(loc))
-    #     loc = get_nav_offset(scrReg)
-    #     print("get_nav: " +str(loc))
-    #     cv2.waitKey(0)
-    #     print("Done nav")
-    #     sleep(8)
-
-    # ed_ap.overlay.overlay_quit()
 
 
 if __name__ == "__main__":
