@@ -48,13 +48,13 @@ def line_editor(curve: dict[str, float], throttle_text: str) -> dict[str, float]
     ax1.set_xscale('log')
     ax1.set_xlabel('Dist to Target (Deg)')
     ax1.set_ylabel('RPY Rate (Deg/Sec)')
-    ax1.set_xlim(auto=True)
+    # ax1.set_xlim(auto=True)
     ax1.set_ylim(auto=True)
     ax1.autoscale()
 
     # Clamp limits to 0.0 at bottom left.
-    l, r = ax1.get_xlim()
-    ax1.set_xlim(left=0.0, right=r)
+    # l, r = ax1.get_xlim()
+    ax1.set_xlim(left=0.1, right=180)
     b, t = ax1.get_ylim()
     ax1.set_ylim(top=t, bottom=0.0)
 
@@ -127,19 +127,21 @@ def closest_angle(angle: float) -> float:
     @return: Rounded value.
     """
     if angle > 60:
-        a = round_to_multiple(angle, 20)
-    elif angle > 30:
         a = round_to_multiple(angle, 10)
-    elif angle > 15:
+    elif angle > 30:
         a = round_to_multiple(angle, 5)
-    elif angle > 5:
+    elif angle > 15:
         a = round_to_multiple(angle, 2)
-    else:
+    elif angle > 5:
+        a = round_to_multiple(angle, 1)
+    elif angle > 2:
         a = round_to_multiple(angle, 0.5)
+    else:
+        a = round_to_multiple(angle, 0.1)
     return a
 
 
-def moving_average(values: list[float], window_size):
+def moving_average(values: list[float], window_size = 5):
     """
     Generate moving average values of the specified data.
     :param values: Array of values.
@@ -211,7 +213,7 @@ class LineInteractor:
         # p1d = np.poly1d(coefficients)
         # Plot best fit line
         # self.smooth_line = Line2D(x_vals, p1d(x_vals), animated=True, color='red', label='Best Fit Line')
-        ma = moving_average(y_vals, 5)
+        ma = moving_average(y_vals)
         self.smooth_line.set_data(x_vals, ma) #p1d(x_vals))
 
 
