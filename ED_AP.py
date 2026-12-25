@@ -468,18 +468,19 @@ class EDAutopilot:
 
     def load_ship_configuration(self, ship_type):
         """ Load ship configuration with the following priority:
-            1. User's ship values from ship_configs.json file
+            1. User's ship values from ship_ship_typeconfigs.json file
             2. Default ship values from default_ships_cfg_sc_50.json file
             3. Hardcoded default values
         """
-        self.ap_ckb('log', f"Loading ship configuration for your {ship_type}")
+        ship_name = get_ship_fullname(ship_type)
+        self.ap_ckb('log', f"Loading ship configuration for your {ship_name}")
 
         # Step 1: Use hardcoded defaults
         self.rollrate = 80.0
         self.pitchrate = 33.0
         self.yawrate = 8.0
         self.sunpitchuptime = 0.0
-        logger.info(f"Loaded hardcoded default configuration for {ship_type}")
+        logger.info(f"Loaded hardcoded default configuration for {ship_name}")
 
         # Step 2: Try to load defaults from ship file
         if ship_type in ship_rpy_sc_50:
@@ -489,7 +490,7 @@ class EDAutopilot:
             self.pitchrate = ship_defaults.get('PitchRate', 33.0)
             self.yawrate = ship_defaults.get('YawRate', 8.0)
             self.sunpitchuptime = ship_defaults.get('SunPitchUp+Time', 0.0)
-            logger.info(f"Loaded default configuration for {ship_type} from default ship cfg file")
+            logger.info(f"Loaded default configuration for {ship_name} from default ship cfg file")
 
         # Add empty entry to ship_configs for future customization
         if ship_type not in self.ship_configs['Ship_Configs']:
@@ -504,7 +505,7 @@ class EDAutopilot:
             self.pitchrate = current_ship_cfg.get('PitchRate', 33.0)
             self.yawrate = current_ship_cfg.get('YawRate', 8.0)
             self.sunpitchuptime = current_ship_cfg.get('SunPitchUp+Time', 0.0)
-            logger.info(f"Loaded your custom configuration for {ship_type} from ship_configs.json")
+            logger.info(f"Loaded your custom configuration for {ship_name} from ship_configs.json")
 
         for spd_dmd in ['Speed0', 'Speed50', 'Speed75', 'Speed100', 'SCSpeed0', 'SCSpeed50', 'SCSpeed75', 'SCSpeed100']:
             # Check RPY Calibration
