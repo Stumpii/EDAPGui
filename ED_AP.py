@@ -1496,14 +1496,14 @@ class EDAutopilot:
             sleep(3)  # sleep a little longer
 
         if self.jn.ship_state()['status'] != "in_space":
-            logger.error('In dock(), after wait, but still not in_space')
+            logger.error(f"In dock(), after wait, but '{self.jn.ship_state()['status']}', not 'in_space'.")
 
         sleep(5)  # wait 5 seconds to get to 7.5km to request docking
         self.set_throttle_50()
 
         if self.jn.ship_state()['status'] != "in_space":
             self.set_throttle_0()
-            logger.error('In dock(), after long wait, but still not in_space')
+            logger.error(f"In dock(), after long wait, but '{self.jn.ship_state()['status']}', not 'in_space'.")
             raise Exception('Docking failed (not in space)')
 
         sleep(12)
